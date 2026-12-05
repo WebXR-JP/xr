@@ -27,10 +27,11 @@ export function App() {
 }
 ```
 
+- Requires `@react-three/fiber >= 10.0.0-alpha.0` (with `WebGPURenderer`), `react >= 19`, and `three >= 0.185.0`. In R3F v10, access the renderer via `useThree((s) => s.renderer)` (not `gl`), and read the current `XRFrame` in `useFrame((state) => ...)` via `state.renderer.xr.getFrame()` (not a 3rd `frame` argument).
 - `enterVR`/`enterAR`/`enterXR(mode)` must run inside a user gesture handler such as a DOM button's `onClick`, and `<XR>` must already be mounted; otherwise entering fails. Keep `<Suspense>` inside `<XR>` so loading assets never unmount it. End a session with `store.getState().session?.end()`; react to any session end (including the user taking off the headset) with `store.onSessionEnd(...)`.
 - WebXR requires `https` (e.g. `@vitejs/plugin-basic-ssl`), except on `localhost`.
 - On `localhost` without WebXR support, the store injects an emulated Meta Quest 3 (IWER) with an overlay UI; Cmd/Win+Alt+E injects it anywhere. Disable with `emulate: false`, e.g. when a test harness installs its own emulated runtime. `offerSession` (on by default) lets browsers such as the Quest browser show their own "enter" UI and re-offers after every session end; set it to `false` when sessions are entered programmatically by tests.
-- Session features (`hitTest`, `anchors`, `planeDetection`, `meshDetection`, `layers`, `domOverlay`, `handTracking`, `depthSensing`, `bodyTracking`) are options of `createXRStore`: `true` requests them optionally, `'required'` makes the session fail without them. Check the `XRStoreOptions` type before inventing options; for example, the reference space is not an option but follows from `bounded`.
+- Session features (`hitTest`, `anchors`, `planeDetection`, `meshDetection`, `layers`, `domOverlay`, `handTracking`, `depthSensing`, `bodyTracking`, `webgpu`) are options of `createXRStore`: `true` requests them optionally, `'required'` makes the session fail without them (`webgpu` defaults to `true`). Check the `XRStoreOptions` type before inventing options; for example, the reference space is not an option but follows from `bounded`.
 - Session state lives in the store: `useXR((s) => s.session)`, `s.mode` (`'immersive-vr' | 'immersive-ar' | null`), `s.visibilityState`, and so on. `useXRStore()` returns the store inside `<XR>`.
 
 ## Interactions
@@ -46,7 +47,7 @@ Controllers, hands, transient pointers (Vision Pro gaze + pinch, phone taps), ga
 
 Configure the defaults through the store options before replacing them: `createXRStore({ controller: { rayPointer: { rayModel: { color: 'red' } }, grabPointer: false, teleportPointer: true }, hand: { touchPointer: false }, gaze: false })`. `controller`, `hand`, and `transientPointer` also accept `{ left, right, default }`. To replace an input entirely, pass a component (`controller: MyController`); it receives no props, reads its state with `useXRInputSourceStateContext('controller')`, and composes the building blocks: `XRControllerModel`/`XRHandModel`, `DefaultXRInputSourceRayPointer`, `DefaultXRControllerGrabPointer`, `DefaultXRHandTouchPointer`, `DefaultXRInputSourceTeleportPointer`, or the lower-level `useRayPointer`/`useGrabPointer`/`useTouchPointer` with `PointerRayModel`/`PointerCursorModel`. Attach objects to tracked spaces with `<XRSpace space="grip-space">` (a held tool) or `space={state.inputSource.hand.get('index-finger-tip')}`. `XRControllerComponent id="a-button"` renders and reacts to a single button of the controller model. With `secondaryInputSources: true`, tracked but non-primary inputs (controllers lying on the table while hands are used) are added too, with `isPrimary: false`.
 
-Controller and hand models load from a CDN by default; set `baseAssetPath` for offline apps.
+Controller and hand models load from a CDN by default; set `baseAssetPath` for offline apps. Default pointer materials (`PointerRayMaterial`, `PointerCursorMaterial`, `TeleportPointerRayMaterial`) extend `MeshBasicNodeMaterial` (`three/webgpu` + TSL), and `materialClass` accepts either `MeshBasicMaterial` or `MeshBasicNodeMaterial`.
 
 ## Moving the user
 
@@ -66,7 +67,7 @@ The headset owns the camera during a session: never set the camera transform, mo
 
 - `XRSpace` placed outside `XROrigin` does not move with the origin; keep tracked content inside the origin unless that decoupling is intended.
 - Guards: `IfInSessionMode` (`allow`/`deny`; with neither: any session), `IfSessionModeSupported`, `IfSessionVisible`, `IfFacingCamera` (wrist menus) unmount their children; `ShowIf...` variants only toggle visibility.
-- `<XRLayer>` shows a video, image, or its rendered children through the WebXR Layers API at higher quality and lower cost than a texture, falling back to a regular mesh where layers are unsupported. For other render-target passes during a session, disable `gl.xr.enabled`/`gl.xr.isPresenting` around the offscreen render and restore them afterwards.
+- `<XRLayer>` shows a video, image, or its rendered children (using `RenderTarget`) through the WebXR Layers API at higher quality and lower cost than a texture, falling back to a regular mesh where layers are unsupported. For other render-target passes during a session, disable `renderer.xr.enabled`/`renderer.xr.isPresenting` (casting `renderer.xr` to `{ isPresenting: boolean }` since `isPresenting` is typed `readonly`) around the offscreen render and restore them afterwards.
 - Performance knobs: `foveation`, `frameBufferScaling`, `frameRate` options.
 - Do not use the v5 compatibility exports (`XRButton`, `ARButton`, `VRButton`, `Interactive`, `useInteraction`, `RayGrab`, `useXREvent`, and the hooks marked deprecated) in new code. v5's `Controllers` and `Hands` no longer exist because inputs are added by default.
 

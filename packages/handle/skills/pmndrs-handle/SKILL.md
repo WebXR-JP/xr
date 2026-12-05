@@ -9,7 +9,7 @@ A handle turns pointer interaction on one object (the handle) into a transformat
 
 ## Wiring
 
-Handles listen to events from @pmndrs/pointer-events, so something must dispatch them: `forwardHtmlEvents(canvas, () => camera, scene)` for mouse/touch, and @pmndrs/xr's `createXRStore` for XR input. `createXRStore(canvas, scene, camera, renderer.xr)` already forwards mouse/touch itself unless created with `htmlInput: false`; do not do both, or every event arrives twice.
+Handles listen to events from @pmndrs/pointer-events, so something must dispatch them: `forwardHtmlEvents(canvas, () => camera, scene)` for mouse/touch, and @pmndrs/xr's `createXRStore` for XR input. `createXRStore(canvas, scene, () => camera, renderer.xr)` (where `renderer` is a `WebGPURenderer`) already forwards mouse/touch itself unless created with `htmlInput: false`; do not do both, or every event arrives twice.
 
 Nothing moves until `update` runs — pointer events only record input, and `update` computes and applies the transformation. Call it every frame:
 

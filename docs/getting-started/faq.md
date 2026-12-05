@@ -61,7 +61,7 @@ store.getState().session?.end()
 
 ## Is WebGPU supported?
 
-WebGPU is finding its way to more and more devices. However, AR and VR devices do not yet implement WebGPU for WebXR, which requires the [WebXR-WebGPU-Binding](https://github.com/immersive-web/WebXR-WebGPU-Binding/blob/main/explainer.md). Therefore, WebGPU is not yet usable for WebXR in general.
+Yes. `@react-three/xr` and `@pmndrs/xr` target Three.js `WebGPURenderer` (with `@react-three/fiber` v10 on React). By default, `createXRStore` requests the `'webgpu'` WebXR session feature optionally (`webgpu: true`), enabling native WebGPU rendering on browsers and devices that implement the [WebXR-WebGPU-Binding](https://github.com/immersive-web/WebXR-WebGPU-Binding/blob/main/explainer.md), while automatically falling back through `WebGPURenderer`'s WebGL2 backend where WebXR WebGPU is not yet supported. You can opt out of requesting `'webgpu'` by passing `webgpu: false`.
 
 ## How can I put HTML in my XR scene?
 

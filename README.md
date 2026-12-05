@@ -22,8 +22,10 @@
 </p>
 
 ```bash
-npm install three @react-three/fiber @react-three/xr@latest
+npm install three @react-three/fiber@alpha @react-three/xr
 ```
+
+**Requirements:** `three >= 0.185.0` (`WebGPURenderer` / `three/webgpu`), `@react-three/fiber >= 10.0.0-alpha.0`, `react >= 19`, and `react-dom >= 19`.
 
 ## What does it look like?
 

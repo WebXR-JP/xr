@@ -4,41 +4,42 @@ description: How to render offscreen content to a render target while an XR sess
 nav: 23
 ---
 
-Rendering to a `WebGLRenderTarget` during an immersive XR session needs one extra step compared to a non-XR render loop. Three.js replaces the active camera and framebuffer while `gl.xr.enabled` and `gl.xr.isPresenting` are active, so an offscreen pass should temporarily disable XR rendering, render into the target, and then restore the previous renderer state.
+Rendering to a `RenderTarget` during an immersive XR session needs one extra step compared to a non-XR render loop. Three.js replaces the active camera and framebuffer while `renderer.xr.enabled` and `renderer.xr.isPresenting` are active, so an offscreen pass should temporarily disable XR rendering, render into the target, and then restore the previous renderer state.
 
 The important part is to save and restore the render target, viewport, and XR flags around the offscreen render:
 
 ```tsx
 import { useFrame, useThree } from '@react-three/fiber'
 import { useMemo } from 'react'
-import { PerspectiveCamera, Scene, Vector4, WebGLRenderTarget } from 'three'
+import { PerspectiveCamera, RenderTarget, Scene, Vector4 } from 'three'
 
 const viewport = new Vector4()
 
 function RenderTargetPass() {
-  const { gl } = useThree()
+  const renderer = useThree((state) => state.renderer)
 
-  const target = useMemo(() => new WebGLRenderTarget(1024, 1024), [])
+  const target = useMemo(() => new RenderTarget(1024, 1024), [])
   const scene = useMemo(() => new Scene(), [])
   const camera = useMemo(() => new PerspectiveCamera(50, 1, 0.1, 100), [])
 
   useFrame(() => {
-    const previousTarget = gl.getRenderTarget()
-    const previousXrEnabled = gl.xr.enabled
-    const previousIsPresenting = gl.xr.isPresenting
+    const xr = renderer.xr as { isPresenting: boolean }
+    const previousTarget = renderer.getRenderTarget()
+    const previousXrEnabled = renderer.xr.enabled
+    const previousIsPresenting = xr.isPresenting
 
-    gl.getViewport(viewport)
+    renderer.getViewport(viewport)
 
-    gl.xr.enabled = false
-    gl.xr.isPresenting = false
-    gl.setRenderTarget(target)
-    gl.setViewport(0, 0, target.width, target.height)
-    gl.render(scene, camera)
+    renderer.xr.enabled = false
+    xr.isPresenting = false
+    renderer.setRenderTarget(target)
+    renderer.setViewport(0, 0, target.width, target.height)
+    renderer.render(scene, camera)
 
-    gl.setRenderTarget(previousTarget)
-    gl.setViewport(viewport)
-    gl.xr.enabled = previousXrEnabled
-    gl.xr.isPresenting = previousIsPresenting
+    renderer.setRenderTarget(previousTarget)
+    renderer.setViewport(viewport)
+    renderer.xr.enabled = previousXrEnabled
+    xr.isPresenting = previousIsPresenting
   })
 
   return null

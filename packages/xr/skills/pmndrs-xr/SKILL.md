@@ -9,7 +9,9 @@ description: Use @pmndrs/xr to turn a plain three.js app into a VR/AR (WebXR) ex
 
 ```ts
 import { createXRStore, XROrigin } from '@pmndrs/xr'
+import { WebGPURenderer } from 'three/webgpu'
 
+const renderer = new WebGPURenderer({ antialias: true, canvas, alpha: true })
 renderer.xr.enabled = true
 const origin = new XROrigin(camera) // the camera becomes a child of the origin
 scene.add(origin)
@@ -28,10 +30,11 @@ renderer.setAnimationLoop((time, frame) => {
 // on teardown: store.destroy()
 ```
 
+- `@pmndrs/xr` targets `three >= 0.185.0` using `WebGPURenderer` (`three/webgpu`) and its `XRManager` (`renderer.xr`).
 - The camera argument is a getter function. `store.update` must run every frame before rendering; it also delivers mouse/touch events, because the store forwards them from the canvas into the scene as pointer events by default. Pass `htmlInput: false` when you call @pmndrs/pointer-events' `forwardHtmlEvents` yourself, otherwise every screen event fires twice.
 - `enterVR`/`enterAR`/`enterXR(mode)` must run inside a user gesture handler. End a session with `store.getState().session?.end()`; `store.onSessionEnd(...)` catches every end, including the user removing the headset. Read state with `store.getState()` / `store.subscribe` (`session`, `mode`, `detectedPlanes`, `detectedMeshes`, `domOverlayRoot`, ...).
 - WebXR requires `https` except on `localhost`. On `localhost` without WebXR support, an emulated Meta Quest 3 (IWER) is injected with an overlay UI; Cmd/Win+Alt+E injects it anywhere; `emulate: false` disables it (e.g. when a test harness installs its own runtime). `offerSession` (on by default) lets browsers such as the Quest browser show their own "enter" UI.
-- Session features (`hitTest`, `anchors`, `planeDetection`, `meshDetection`, `layers`, `domOverlay`, `handTracking`, `depthSensing`, `bodyTracking`) are store options: `true` requests them optionally, `'required'` makes the session fail without them. Check the `XRStoreOptions` type before inventing options.
+- Session features (`hitTest`, `anchors`, `planeDetection`, `meshDetection`, `layers`, `domOverlay`, `handTracking`, `depthSensing`, `bodyTracking`, `webgpu`) are store options: `true` requests them optionally, `'required'` makes the session fail without them (`webgpu` defaults to `true`, requesting the `'webgpu'` feature optionally). Check the `XRStoreOptions` type before inventing options.
 
 ## Interactions and inputs
 
@@ -49,6 +52,6 @@ The headset owns the camera during a session; move the `XROrigin` (the user's fe
 - **Anchors**: `requestXRAnchor(store, { relativeTo: 'world' | 'space' | 'hit-test-result', ... })`; place content each frame from `frame.getPose(anchor.anchorSpace, store.getState().originReferenceSpace)` combined with the origin's world matrix.
 - **Planes/meshes**: `store.getState().detectedPlanes`/`detectedMeshes`; `XRPlaneModel`/`XRMeshModel` build the geometry, positioning is up to you.
 - **DOM overlay** (handheld AR only): append HTML to `store.getState().domOverlayRoot`. In headsets, put UI into the scene.
-- **Layers**: `new XRLayer(store, renderer, { src: videoOrImage })` displays media through the WebXR Layers API at higher quality than a texture, with a mesh fallback; call `destroy()` when removing it.
+- **Layers**: `new XRLayer(store, renderer, { src })` (where `renderer` is a `WebGPURenderer` and `src` is a video, image, or `RenderTarget`) displays media through the WebXR Layers API at higher quality than a texture, with a mesh fallback; call `destroy()` when removing it.
 
 Further guides (written for React, concepts apply): https://pmndrs.github.io/xr/docs/getting-started/introduction

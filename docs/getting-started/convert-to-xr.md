@@ -12,6 +12,8 @@ The first step is to install the latest version of react-three/xr.
 npm install @react-three/xr@latest
 ```
 
+Requires `three >= 0.185.0` (with `WebGPURenderer`), `@react-three/fiber >= 10.0.0-alpha.0`, and `react >= 19`.
+
 Next, we import the `createXRStore` and create a xr store.
 
 ```tsx

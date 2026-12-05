@@ -20,7 +20,7 @@ import { noEvents, PointerEvents } from '@react-three/xr'
 </Canvas>
 ```
 
-`<XR>` alone covers XR input during a session but does not forward mouse/touch; without `<PointerEvents />` handles do nothing on desktop. Regular `onClick` and friends keep working through `PointerEvents`.
+`<XR>` alone covers XR input during a session but does not forward mouse/touch; without `<PointerEvents />` handles do nothing on desktop. Regular `onClick` and friends keep working through `PointerEvents`. Requires `@react-three/fiber >= 10.0.0-alpha.0`, `react >= 19`, and `three >= 0.185.0`.
 
 ## Choosing a handle
 

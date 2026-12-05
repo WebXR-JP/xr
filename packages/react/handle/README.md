@@ -21,6 +21,8 @@
 npm install three @react-three/fiber @react-three/handle@latest @react-three/xr@latest
 ```
 
+**Requirements:** `three >= 0.185.0`, `@react-three/fiber >= 10.0.0-alpha.0`, and `react >= 19`.
+
 | A example with a handle for controlling the scale rotation and position of a simple red cube by grabbing it with any type of input (mouse, touch, grab, point) in XR and non-XR applications. | ![recording of interacting with the code below](./handle.gif) |
 | ---------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
 

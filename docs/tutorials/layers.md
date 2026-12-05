@@ -51,3 +51,5 @@ Instead of images and videos, Layers can also be used to display dynamically ren
   </mesh>
 </XRLayer>
 ```
+
+`XRLayer` works with `WebGPURenderer` (using `XRGPUBinding` when the `'webgpu'` session feature is active and `XRWebGLBinding` on WebGL2 fallback) and accepts Three.js `RenderTarget` for `customRender` and offscreen sources.

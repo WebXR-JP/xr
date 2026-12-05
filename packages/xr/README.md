@@ -25,6 +25,8 @@
 npm install three @pmndrs/xr
 ```
 
+**Requirements:** `three >= 0.185.0` (`WebGPURenderer` from `three/webgpu`).
+
 ## What does it look like?
 
 | A simple scene with a mesh that toggles its material color between `"red"` and `"blue"` when clicked through touching or pointing. | ![recording of interacting with the code below](../../docs/getting-started/basic-example.gif) |
@@ -32,13 +34,14 @@ npm install three @pmndrs/xr
 
 ```tsx
 import { createXRStore } from '@pmndrs/xr'
-import { BoxGeometry, Mesh, MeshBasicMaterial, PerspectiveCamera, Scene, WebGLRenderer } from 'three'
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import { BoxGeometry, Mesh, MeshBasicMaterial, PerspectiveCamera, Scene } from 'three'
+import { WebGPURenderer } from 'three/webgpu'
 
 const camera = new PerspectiveCamera(70, 1, 0.01, 100)
 const scene = new Scene()
 const canvas = document.getElementById('root') as HTMLCanvasElement
-const renderer = new WebGLRenderer({ antialias: true, canvas, alpha: true })
+const renderer = new WebGPURenderer({ antialias: true, canvas, alpha: true })
+renderer.xr.enabled = true
 
 const boxMaterial = new MeshBasicMaterial({ color: 'red' })
 const box = new Mesh(new BoxGeometry(), boxMaterial)
@@ -50,7 +53,7 @@ box.addEventListener('click', () => {
 })
 scene.add(box)
 
-const store = createXRStore(canvas, scene, camera, renderer.xr)
+const store = createXRStore(canvas, scene, () => camera, renderer.xr)
 document.getElementById('enter-ar')?.addEventListener('click', () => store.enterAR())
 
 let prevTime: undefined | number
@@ -75,7 +78,7 @@ window.addEventListener('resize', updateSize)
 
 ### How to enable XR for your threejs app?
 
-1. `const store = createXRStore(canvas, scene, camera, renderer.xr)` create a xr store
+1. `const store = createXRStore(canvas, scene, () => camera, renderer.xr)` create a xr store
 2. `store.enterAR()` call enter AR when clicking on a button
 
 ## Tutorials

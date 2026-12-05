@@ -5,8 +5,10 @@ nav: 0
 ---
 
 ```bash
-npm install three @react-three/fiber @react-three/xr@latest
+npm install three @react-three/fiber@alpha @react-three/xr
 ```
+
+**Requirements:** `three >= 0.185.0` (`WebGPURenderer`), `@react-three/fiber >= 10.0.0-alpha.0`, and `react >= 19`.
 
 ## What does it look like?
 

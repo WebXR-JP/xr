@@ -131,8 +131,9 @@ function ManualHitTest() {
   const [someCondition, setSomeCondition] = useState(false)
   const [hitResults, setHitResults] = useState<XRHitTestResult[]>([])
 
-  useFrame((_, __, frame: XRFrame | undefined) => {
+  useFrame((state) => {
     // Only perform hit testing when certain conditions are met
+    const frame = state.renderer.xr.getFrame()
     if (frame && hitTestSource && someCondition) {
       const results = frame.getHitTestResults(hitTestSource.source)
       setHitResults(results)

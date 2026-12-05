@@ -14,6 +14,7 @@ npm install three @pmndrs/pointer-events
 
 ```js
 import * as THREE from 'three'
+import { WebGPURenderer } from 'three/webgpu'
 import { forwardHtmlEvents } from '@pmndrs/pointer-events'
 
 const canvas = document.getElementById('canvas')
@@ -29,7 +30,7 @@ scene.add(mesh)
 mesh.addEventListener('pointerover', () => material.color.set('blue'))
 mesh.addEventListener('pointerout', () => material.color.set('red'))
 
-const renderer = new THREE.WebGLRenderer({ antialias: true, canvas })
+const renderer = new WebGPURenderer({ antialias: true, canvas })
 renderer.setSize(window.innerWidth, window.innerHeight)
 renderer.setAnimationLoop(() => {
   update()
