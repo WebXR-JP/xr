@@ -84,9 +84,7 @@ export type XRAnchorSpaceOptions = {
 
 export async function requestXRAnchor(store: XRStore<any>, options: XRAnchorOptions): Promise<XRAnchor | undefined> {
   if (options.relativeTo === 'hit-test-result') {
-    return options.hitTestResult.createAnchor?.(
-      new XRRigidTransform(toDOMPointInit(options.offsetPosition), toDOMPointInit(options.offsetQuaternion)),
-    )
+    return options.hitTestResult.createAnchor?.()
   }
   let frame: XRFrame
   let space: XRSpace

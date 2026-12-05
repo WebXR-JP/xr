@@ -252,11 +252,15 @@ export function useApplyXRSpaceMatrix(
   onFrame?: (state: RootState, delta: number, frame: XRFrame | undefined) => void,
 ): void {
   const getXRSpaceMatrix = useGetXRSpaceMatrix(space)
-  useFrame((state, delta, frame: XRFrame | undefined) => {
-    if (ref.current != null) {
-      ref.current.visible = ref.current.transformReady = getXRSpaceMatrix?.(ref.current.matrix, frame) ?? false
-    }
-    onFrame?.(state, delta, frame)
-    //makes sure we update the frame before using the space transformation anywhere
-  }, -100)
+  useFrame(
+    (state, delta) => {
+      const frame = state.renderer.xr.getFrame() ?? undefined
+      if (ref.current != null) {
+        ref.current.visible = ref.current.transformReady = getXRSpaceMatrix?.(ref.current.matrix, frame) ?? false
+      }
+      onFrame?.(state, delta, frame)
+      // 他の更新処理で参照される前に空間変換を確定させる
+    },
+    { phase: 'start', priority: 100 },
+  )
 }

@@ -65,6 +65,11 @@ export type XRSessionInitOptions = {
    * @default true
    */
   domOverlay?: XRSessionFeatureRequest | Element
+  /**
+   * WebGPURenderer の WebGPU バックエンド使用時に XR セッションで 'webgpu' 機能を有効化する
+   * @default true
+   */
+  webgpu?: XRSessionFeatureRequest
 }
 
 export function buildXRSessionInit(
@@ -82,6 +87,7 @@ export function buildXRSessionInit(
     domOverlay = true,
     bodyTracking = false, //until 6.7 since breaking change
     bounded,
+    webgpu = true,
   }: XRSessionInitOptions = {},
 ) {
   if (customSessionInit != null) {
@@ -113,6 +119,7 @@ export function buildXRSessionInit(
   addXRSessionFeature(domOverlay, 'dom-overlay', requiredFeatures, optionalFeatures)
   addXRSessionFeature(hitTest, 'hit-test', requiredFeatures, optionalFeatures)
   addXRSessionFeature(bodyTracking, 'body-tracking', requiredFeatures, optionalFeatures)
+  addXRSessionFeature(webgpu, 'webgpu', requiredFeatures, optionalFeatures)
 
   const init: XRSessionInit = {
     requiredFeatures,

@@ -15,7 +15,6 @@ import {
   XRLayerSrc,
 } from '@pmndrs/xr'
 import {
-  addEffect,
   context,
   InjectState,
   reconciler,
@@ -43,16 +42,16 @@ import {
   OrthographicCamera,
   PerspectiveCamera,
   Raycaster,
+  RenderTarget,
   Scene,
   Vector2,
   Vector3,
   Vector4,
-  WebGLRenderer,
-  WebGLRenderTarget,
 } from 'three'
 import { create, StoreApi, UseBoundStore } from 'zustand'
 import { useXRSessionFeatureEnabled } from './hooks.js'
 import { useXR, useXRStore } from './xr.js'
+import type { WebGPURenderer } from 'three/webgpu'
 
 export type XRLayerProperties = XRLayerOptions &
   XRLayerDynamicProperties &
@@ -62,8 +61,8 @@ export type XRLayerProperties = XRLayerOptions &
     pixelWidth?: number
     pixelHeight?: number
     dpr?: number
-    src?: Exclude<XRLayerSrc, WebGLRenderTarget>
-    customRender?: (target: WebGLRenderTarget, state: RootState, delta: number, frame: XRFrame | undefined) => void
+    src?: Exclude<XRLayerSrc, RenderTarget>
+    customRender?: (target: RenderTarget, state: RootState, delta: number, frame: XRFrame | undefined) => void
   }
 
 /**
@@ -86,7 +85,7 @@ export const XRLayer = forwardRef<Mesh, XRLayerProperties>(function XRLayer(
 ) {
   const [hasSize, setHasSize] = useState(false)
   const ref = useRef<Mesh>(null)
-  const renderTargetRef = useRef<WebGLRenderTarget | undefined>(undefined)
+  const renderTargetRef = useRef<RenderTarget | undefined>(undefined)
   const layerEntryRef = useRef<XRLayerEntry | undefined>(undefined)
   useEffect(() => {
     setHasSize(false)
@@ -156,12 +155,12 @@ export const XRLayer = forwardRef<Mesh, XRLayerProperties>(function XRLayer(
 export const XRLayerImplementation = forwardRef<
   Mesh,
   Omit<XRLayerProperties, 'src'> & {
-    src?: Exclude<XRLayerSrc, WebGLRenderTarget>
+    src?: Exclude<XRLayerSrc, RenderTarget>
     geometry?: BufferGeometry
     pixelWidth: number
     pixelHeight: number
     dpr: number
-    renderTargetRef: MutableRefObject<WebGLRenderTarget | undefined | null>
+    renderTargetRef: MutableRefObject<RenderTarget | undefined | null>
     layerEntryRef: MutableRefObject<XRLayerEntry | undefined | null>
   }
 >(
@@ -192,7 +191,7 @@ export const XRLayerImplementation = forwardRef<
     ref,
   ) => {
     const internalRef = useRef<Mesh>(null)
-    const renderer = useThree((state) => state.gl)
+    const renderer = useThree((state) => state.renderer)
     const store = useXRStore()
     const layerProperties = {
       blendTextureSourceAlpha,
@@ -241,7 +240,7 @@ export const XRLayerImplementation = forwardRef<
         object3D: internalRef.current!,
       })
       store.addLayerEntry(layerEntry)
-      if (resolvedSrc instanceof HTMLVideoElement || resolvedSrc instanceof WebGLRenderTarget) {
+      if (resolvedSrc instanceof HTMLVideoElement || resolvedSrc instanceof RenderTarget) {
         return () => {
           store.removeLayerEntry(layerEntry)
           //the session already invalidated the layer; layer.destroy() would throw, so just drop the reference
@@ -326,12 +325,12 @@ export const XRLayerImplementation = forwardRef<
 export const FallbackXRLayerImplementation = forwardRef<
   Mesh,
   Omit<XRLayerProperties, 'src'> & {
-    src?: Exclude<XRLayerSrc, WebGLRenderTarget>
+    src?: Exclude<XRLayerSrc, RenderTarget>
     geometry?: BufferGeometry
     pixelWidth: number
     pixelHeight: number
     dpr: number
-    renderTargetRef: MutableRefObject<WebGLRenderTarget | undefined>
+    renderTargetRef: MutableRefObject<RenderTarget | undefined>
   }
 >(({ src, renderTargetRef, dpr, renderOrder, pixelWidth, pixelHeight, ...props }, ref) => {
   const materialRef = useRef<MeshBasicMaterial>(null)
@@ -344,7 +343,7 @@ export const FallbackXRLayerImplementation = forwardRef<
     materialRef.current.map = texture
     materialRef.current.needsUpdate = true
     return () => {
-      if (resolvedSrc instanceof WebGLRenderTarget) {
+      if (resolvedSrc instanceof RenderTarget) {
         resolvedSrc.dispose()
         return
       }
@@ -359,6 +358,7 @@ export const FallbackXRLayerImplementation = forwardRef<
 })
 
 function useForwardEvents(store: UseBoundStore<StoreApi<RootState>>, ref: RefObject<Mesh | null>, deps: Array<any>) {
+  const updateRef = useRef<(() => void) | undefined>(undefined)
   useEffect(() => {
     const { current } = ref
     if (current == null) {
@@ -371,10 +371,10 @@ function useForwardEvents(store: UseBoundStore<StoreApi<RootState>>, ref: RefObj
       }
       cleanup?.()
       const { destroy, update } = forwardObjectEvents(current, () => state.camera, state.scene)
-      const cleanupUpdate = addEffect(update)
+      updateRef.current = update
       cleanup = () => {
+        updateRef.current = undefined
         destroy()
-        cleanupUpdate()
       }
     }
     update(store.getState())
@@ -385,6 +385,7 @@ function useForwardEvents(store: UseBoundStore<StoreApi<RootState>>, ref: RefObj
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [store, ref, ...deps])
+  useFrame(() => updateRef.current?.(), { phase: 'start' })
 }
 
 // Keys that shouldn't be copied between R3F stores
@@ -421,13 +422,15 @@ export function useLayerStore(width: number, height: number, dpr: number) {
     }
     //we now merge in order previousState, injectState, ownState
     const store = create<RootState & { setPreviousState: (prevState: RootState) => void }>((innerSet, get) => {
-      const merge = () => {
-        const result = {} as any
-        for (const key in previousState) {
+      const merge = (): RootState => {
+        const result = {} as RootState
+        const descriptors = Object.getOwnPropertyDescriptors(previousState)
+        // R3F v10 の state.gl は非推奨 getter のため、ディスクリプタ経由で複製して不要な発火を防ぐ
+        for (const key of Object.keys(descriptors)) {
           if (privateKeys.includes(key)) {
             continue
           }
-          result[key as keyof RootState] = previousState[key as keyof RootState] as never
+          Object.defineProperty(result, key, descriptors[key])
         }
         return Object.assign(result, ownState, {
           events: { ...previousState.events, ...ownState.events },
@@ -439,8 +442,8 @@ export function useLayerStore(width: number, height: number, dpr: number) {
         })
       }
       const update = () => innerSet(merge())
-      return {
-        ...previousState,
+      const initial = merge()
+      return Object.assign(initial, {
         // Set and get refer to this root-state
         set(newOwnState: Partial<InjectState> | ((s: InjectState) => Partial<InjectState>)) {
           if (typeof newOwnState === 'function') {
@@ -455,8 +458,7 @@ export function useLayerStore(width: number, height: number, dpr: number) {
         },
         get,
         setEvents() {},
-        ...merge(),
-      }
+      })
     })
     return Object.assign(store, {
       setState(state: Partial<RootState>) {
@@ -491,7 +493,7 @@ export function useLayerStore(width: number, height: number, dpr: number) {
 const v4Helper = new Vector4()
 
 //required hack to support pmndrs/postprocessing
-function getSize(this: WebGLRenderer, target: Vector2) {
+function getSize(this: WebGPURenderer, target: Vector2) {
   this.getViewport(v4Helper)
   target.x = v4Helper.z - v4Helper.x
   target.y = v4Helper.w - v4Helper.y
@@ -511,9 +513,9 @@ function ChildrenToRenderTarget({
   renderPriority: number
   children: ReactNode
   layerEntryRef: RefObject<XRLayerEntry | undefined | null> | undefined
-  renderTargetRef: RefObject<WebGLRenderTarget | undefined | null>
+  renderTargetRef: RefObject<RenderTarget | undefined | null>
   store: UseBoundStore<StoreApi<RootState>>
-  customRender?: (target: WebGLRenderTarget, state: RootState, delta: number, frame: XRFrame | undefined) => void
+  customRender?: (target: RenderTarget, state: RootState, delta: number, frame: XRFrame | undefined) => void
 }) {
   useEffect(() => {
     const update = (state: RootState, prevState?: RootState) => {
@@ -537,49 +539,56 @@ function ChildrenToRenderTarget({
     return store.subscribe(update)
   }, [store])
 
-  let oldAutoClear
-  let oldXrEnabled
-  let oldIsPresenting
-  let oldRenderTarget
-  let oldGetDrawingBufferSize: WebGLRenderer['getDrawingBufferSize']
-  let oldGetSize: WebGLRenderer['getSize']
+  let oldAutoClear: boolean
+  let oldXrEnabled: boolean
+  let oldIsPresenting: boolean
+  let oldRenderTarget: RenderTarget | null
+  let oldGetDrawingBufferSize: WebGPURenderer['getDrawingBufferSize']
+  let oldGetSize: WebGPURenderer['getSize']
   //TODO: support frameloop="demand"
-  useFrame((_, delta, frame: XRFrame | undefined) => {
-    if (
-      renderTargetRef.current == null ||
-      (layerEntryRef != null && (layerEntryRef.current == null || frame == null))
-    ) {
-      return
-    }
-    const state = store.getState()
-    const { gl, scene, camera } = state
-    oldAutoClear = gl.autoClear
-    oldXrEnabled = gl.xr.enabled
-    oldIsPresenting = gl.xr.isPresenting
-    oldRenderTarget = gl.getRenderTarget()
-    oldGetSize = gl.getSize
-    oldGetDrawingBufferSize = gl.getDrawingBufferSize
-    gl.getViewport(viewportHelper)
-    gl.autoClear = true
-    gl.xr.enabled = false
-    gl.xr.isPresenting = false
-    const renderTarget = renderTargetRef.current
-    gl.setViewport(0, 0, renderTarget.width, renderTarget.height)
-    gl.getSize = getSize
-    gl.getDrawingBufferSize = getSize
-    setXRLayerRenderTarget(gl, renderTarget, layerEntryRef?.current, frame)
-    if (customRender != null) {
-      customRender(renderTarget, state, delta, frame)
-    } else {
-      gl.render(scene, camera)
-    }
-    gl.setRenderTarget(oldRenderTarget)
-    gl.setViewport(viewportHelper)
-    gl.autoClear = oldAutoClear
-    gl.xr.enabled = oldXrEnabled
-    gl.xr.isPresenting = oldIsPresenting
-    gl.getSize = oldGetSize
-    gl.getDrawingBufferSize = oldGetDrawingBufferSize
-  }, renderPriority)
+  useFrame(
+    (rootState, delta) => {
+      const renderer = rootState.renderer
+      const frame = renderer.xr.getFrame() ?? undefined
+      if (
+        renderTargetRef.current == null ||
+        (layerEntryRef != null && (layerEntryRef.current == null || frame == null))
+      ) {
+        return
+      }
+      const state = store.getState()
+      const { scene, camera } = state
+      // XRManager.isPresenting は型定義上 readonly だが、レイヤー単体描画時は Three.js 本体と同様に一時無効化する
+      const xrMutable = renderer.xr as { isPresenting: boolean }
+      oldAutoClear = renderer.autoClear
+      oldXrEnabled = renderer.xr.enabled
+      oldIsPresenting = xrMutable.isPresenting
+      oldRenderTarget = renderer.getRenderTarget()
+      oldGetSize = renderer.getSize
+      oldGetDrawingBufferSize = renderer.getDrawingBufferSize
+      renderer.getViewport(viewportHelper)
+      renderer.autoClear = true
+      renderer.xr.enabled = false
+      xrMutable.isPresenting = false
+      const renderTarget = renderTargetRef.current
+      renderer.setViewport(0, 0, renderTarget.width, renderTarget.height)
+      renderer.getSize = getSize
+      renderer.getDrawingBufferSize = getSize
+      setXRLayerRenderTarget(renderer, renderTarget, layerEntryRef?.current, frame)
+      if (customRender != null) {
+        customRender(renderTarget, state, delta, frame)
+      } else {
+        renderer.render(scene, camera)
+      }
+      renderer.setRenderTarget(oldRenderTarget)
+      renderer.setViewport(viewportHelper)
+      renderer.autoClear = oldAutoClear
+      renderer.xr.enabled = oldXrEnabled
+      xrMutable.isPresenting = oldIsPresenting
+      renderer.getSize = oldGetSize
+      renderer.getDrawingBufferSize = oldGetDrawingBufferSize
+    },
+    { before: 'render', priority: renderPriority },
+  )
   return <>{reconciler.createPortal(<context.Provider value={store}>{children}</context.Provider>, store, null)}</>
 }

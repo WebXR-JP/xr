@@ -7,18 +7,17 @@ import {
   Object3D,
   PlaneGeometry,
   Quaternion,
+  RenderTarget,
   SphereGeometry,
   SRGBColorSpace,
   Texture,
   Vector3,
   VideoTexture,
-  WebGLRenderer,
-  WebGLRenderTarget,
-  WebXRManager,
 } from 'three'
 import { getSpaceFromAncestors } from './space.js'
-import { XRState, XRStore } from './store.js'
+import { XRManager, XRState, XRStore } from './store.js'
 import { nanToDefault, toDOMPointInit } from './utils.js'
+import type { WebGPURenderer } from 'three/webgpu'
 
 export type XRLayerEntry = {
   renderOrder: number
@@ -37,7 +36,7 @@ export type XRLayerOptions = Pick<
     shape?: XRLayerShape
   }
 
-export type XRLayerSrc = HTMLVideoElement | Exclude<TexImageSource, VideoFrame | HTMLVideoElement> | WebGLRenderTarget
+export type XRLayerSrc = HTMLVideoElement | Exclude<TexImageSource, VideoFrame | HTMLVideoElement> | RenderTarget
 
 export type XRLayerProperties = Pick<
   Partial<XRCylinderLayer & XRQuadLayer & XREquirectLayer>,
@@ -61,7 +60,7 @@ export function createXRLayer(
   src: XRLayerSrc,
   state: XRState<any>,
   originReferenceSpace: XRReferenceSpace,
-  xrManager: WebXRManager,
+  xrManager: XRManager,
   relativeTo: Object3D,
   options: XRLayerOptions,
   properties: XRLayerProperties,
@@ -100,10 +99,10 @@ function createXRVideoLayer(
 }
 
 function createXRNormalLayer(
-  src: Exclude<TexImageSource, VideoFrame | HTMLVideoElement> | WebGLRenderTarget,
+  src: Exclude<TexImageSource, VideoFrame | HTMLVideoElement> | RenderTarget,
   origin: Object3D | undefined,
   originReferenceSpace: XRReferenceSpace,
-  xrManager: WebXRManager,
+  xrManager: XRManager,
   relativeTo: Object3D,
   { shape = 'quad', ...options }: XRLayerOptions,
   properties: XRLayerProperties = {},
@@ -112,7 +111,7 @@ function createXRNormalLayer(
   const transform = matrixToRigidTransform(matrixHelper, scaleHelper)
   const init: XRCylinderLayerInit & XREquirectLayerInit & XRQuadLayerInit & { transform: XRRigidTransform } = {
     ...options,
-    isStatic: !(src instanceof WebGLRenderTarget),
+    isStatic: !(src instanceof RenderTarget),
     textureType: 'texture',
     viewPixelWidth: options.layout === 'stereo-left-right' ? src.width / 2 : src.width,
     viewPixelHeight: options.layout === 'stereo-top-bottom' ? src.height / 2 : src.height,
@@ -121,7 +120,12 @@ function createXRNormalLayer(
   }
   applyXRLayerScale(shape, init, properties.centralAngle, scaleHelper)
   const fnName = `create${capitalize(shape)}Layer` as const
-  const layer = xrManager.getBinding()?.[fnName](init)
+  const isWebGPUSession = xrManager.getSession()?.enabledFeatures?.includes('webgpu') === true
+  // @types/webxr に XRGPUBinding が未定義のため、構造型を介して WebGPU / WebGL バインディングを統一的に扱う
+  const binding = isWebGPUSession
+    ? (xrManager.getWebGPUBinding() as unknown as XRGPUBindingLike | null)
+    : xrManager.getBinding()
+  const layer = binding?.[fnName](init)
   if (layer == null) {
     return undefined
   }
@@ -146,31 +150,68 @@ function matrixToRigidTransform(matrix: Matrix4, scaleTarget: Vector3 = scaleHel
   return new XRRigidTransform(toDOMPointInit(vectorHelper), toDOMPointInit(quaternionHelper))
 }
 
-declare module 'three' {
-  export interface WebGLRenderer {
-    setRenderTargetTextures(
-      renderTarget: WebGLRenderTarget,
-      colorTexture: WebGLTexture,
-      depthTexture?: WebGLTexture,
+interface XRGPUSubImageLike {
+  readonly colorTexture: unknown
+  getViewDescriptor?(): unknown
+}
+
+interface XRGPUBindingLike {
+  createQuadLayer(init?: XRQuadLayerInit): XRQuadLayer
+  createCylinderLayer(init?: XRCylinderLayerInit): XRCylinderLayer
+  createEquirectLayer(init?: XREquirectLayerInit): XREquirectLayer
+  getSubImage(layer: XRCompositionLayer, frame: XRFrame, eye?: XREye): XRGPUSubImageLike
+}
+
+interface WebGPUDeviceLike {
+  readonly queue: {
+    copyExternalImageToTexture(
+      source: { source: Exclude<TexImageSource, VideoFrame>; flipY?: boolean },
+      destination: { texture: unknown },
+      copySize: { width: number; height: number },
     ): void
   }
 }
 
-const segmentPerAngle = 64 / Math.PI
+interface XRBackendLike {
+  readonly isWebGPUBackend?: boolean
+  readonly device?: WebGPUDeviceLike
+  setXRRenderTargetTextures(renderTarget: RenderTarget, colorTexture: unknown, depthOrViews?: unknown): void
+}
 
-function computeSegmentAmount(angle: number) {
-  return Math.ceil(angle * segmentPerAngle)
+type XRRenderTargetLike = RenderTarget & {
+  isXRRenderTarget?: boolean
+  _hasExternalTextures?: boolean
 }
 
 export function setXRLayerRenderTarget(
-  renderer: WebGLRenderer,
-  renderTarget: WebGLRenderTarget,
+  renderer: WebGPURenderer,
+  renderTarget: RenderTarget,
   layerEntry: XRLayerEntry | undefined | null,
   frame: XRFrame | undefined,
 ) {
   if (layerEntry != null && frame != null) {
-    const subImage = renderer.xr.getBinding().getSubImage(layerEntry.layer, frame)
-    renderer.setRenderTargetTextures(renderTarget, subImage.colorTexture)
+    // WebGPURenderer の Backend は型上 Backend 基底型のため、WebGPUBackend / WebGLBackend 共通の XR 拡張メソッドへ絞り込む
+    const backend = renderer.backend as unknown as XRBackendLike
+    const xrTarget = renderTarget as XRRenderTargetLike
+    xrTarget.isXRRenderTarget = true
+    xrTarget._hasExternalTextures = true
+
+    if (backend.isWebGPUBackend === true) {
+      const webgpuBinding = renderer.xr.getWebGPUBinding() as unknown as XRGPUBindingLike | null
+      const subImage = webgpuBinding?.getSubImage(layerEntry.layer, frame)
+      if (subImage != null) {
+        backend.setXRRenderTargetTextures(
+          renderTarget,
+          subImage.colorTexture,
+          subImage.getViewDescriptor ? [subImage.getViewDescriptor()] : null,
+        )
+      }
+    } else {
+      const subImage = renderer.xr.getBinding()?.getSubImage(layerEntry.layer, frame)
+      if (subImage != null) {
+        backend.setXRRenderTargetTextures(renderTarget, subImage.colorTexture, null)
+      }
+    }
   }
   renderer.setRenderTarget(renderTarget)
 }
@@ -215,6 +256,12 @@ export function createXRLayerGeometry(
   }
 }
 
+const segmentPerAngle = 64 / Math.PI
+
+function computeSegmentAmount(angle: number) {
+  return Math.ceil(angle * segmentPerAngle)
+}
+
 function capitalize<T extends string>(text: T) {
   return `${text[0].toUpperCase()}${text.slice(1)}` as Capitalize<T>
 }
@@ -238,7 +285,7 @@ export function updateXRLayerProperties(
 }
 
 export function setupXRImageLayer(
-  renderer: WebGLRenderer,
+  renderer: WebGPURenderer,
   store: XRStore<any>,
   layer: XRCompositionLayer,
   src: Exclude<TexImageSource, VideoFrame | HTMLVideoElement>,
@@ -281,7 +328,7 @@ export async function waitForXRLayerSrcSize(src: XRLayerSrc | undefined) {
 }
 
 export function getXRLayerSrcTexture(src: XRLayerSrc): Texture {
-  if (src instanceof WebGLRenderTarget) {
+  if (src instanceof RenderTarget) {
     return src.texture
   }
   const texture = src instanceof HTMLVideoElement ? new VideoTexture(src) : new Texture(src)
@@ -291,14 +338,31 @@ export function getXRLayerSrcTexture(src: XRLayerSrc): Texture {
 }
 
 function writeContentToXRLayer(
-  renderer: WebGLRenderer,
+  renderer: WebGPURenderer,
   layer: XRCompositionLayer,
   frame: XRFrame,
   content: Exclude<TexImageSource, VideoFrame>,
 ) {
-  const context = renderer.getContext() as WebGL2RenderingContext
-  const subImage = renderer.xr.getBinding().getSubImage(layer, frame)
-  renderer.state.bindTexture(context.TEXTURE_2D, subImage.colorTexture)
+  const backend = renderer.backend as unknown as XRBackendLike
+  if (backend.isWebGPUBackend === true) {
+    const webgpuBinding = renderer.xr.getWebGPUBinding() as unknown as XRGPUBindingLike | null
+    const subImage = webgpuBinding?.getSubImage(layer, frame)
+    if (subImage != null && backend.device != null) {
+      backend.device.queue.copyExternalImageToTexture(
+        { source: content, flipY: true },
+        { texture: subImage.colorTexture },
+        { width: content.width, height: content.height },
+      )
+    }
+    return
+  }
+
+  const context = renderer.getContext() as WebGL2RenderingContext | null
+  const subImage = renderer.xr.getBinding()?.getSubImage(layer, frame)
+  if (context == null || subImage == null) {
+    return
+  }
+  context.bindTexture(context.TEXTURE_2D, subImage.colorTexture)
   context.pixelStorei(context.UNPACK_FLIP_Y_WEBGL, true)
   context.texSubImage2D(
     context.TEXTURE_2D,
@@ -311,6 +375,7 @@ function writeContentToXRLayer(
     context.UNSIGNED_BYTE,
     content,
   )
+  renderer.resetState()
 }
 
 export function updateXRLayerTransform(
@@ -359,10 +424,13 @@ export function getLayerShape(layer: XRCylinderLayer | XRQuadLayer | XREquirectL
 }
 
 export function createXRLayerRenderTarget(pixelWidth: number, pixelHeight: number, dpr: number) {
-  return new WebGLRenderTarget(pixelWidth * dpr, pixelHeight * dpr, {
+  const scaledWidth = pixelWidth * dpr
+  const scaledHeight = pixelHeight * dpr
+  return new RenderTarget(scaledWidth, scaledHeight, {
     minFilter: LinearFilter,
     magFilter: LinearFilter,
     type: HalfFloatType,
-    depthTexture: new DepthTexture(pixelWidth, pixelHeight),
+    // WebGPU はカラーと深度アタッチメントのサイズ一致を厳格に検証するため DPR スケール後サイズに揃える
+    depthTexture: new DepthTexture(scaledWidth, scaledHeight),
   })
 }

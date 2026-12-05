@@ -1,4 +1,5 @@
-import { Matrix4, WebXRManager } from 'three'
+import { Matrix4 } from 'three'
+import type { XRManager } from '../store.js'
 
 //based on https://github.com/AdaRoseCannon/handy-work/blob/main/src/handpose.js
 
@@ -31,7 +32,7 @@ export function updateXRHandPoseState(
   state: XRHandPoseState,
   frame: XRFrame | undefined,
   hand: XRHand,
-  manager: WebXRManager,
+  manager: XRManager,
   handedness: XRHandedness,
 ): void {
   const referenceSpace = manager.getReferenceSpace()

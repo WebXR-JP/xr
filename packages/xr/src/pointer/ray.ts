@@ -1,12 +1,7 @@
 import { Pointer } from '@pmndrs/pointer-events'
-import {
-  ColorRepresentation,
-  Vector3Tuple,
-  MeshBasicMaterial,
-  WebGLProgramParametersWithUniforms,
-  WebGLRenderer,
-  Mesh,
-} from 'three'
+import { ColorRepresentation, Mesh, MeshBasicMaterial, Vector3Tuple } from 'three'
+import { materialOpacity, positionLocal } from 'three/tsl'
+import { MeshBasicNodeMaterial } from 'three/webgpu'
 
 export type PointerRayModelOptions = {
   /**
@@ -32,34 +27,22 @@ export type PointerRayModelOptions = {
   /**
    * @default PointerRayMaterial
    */
-  materialClass?: { new (): MeshBasicMaterial }
+  materialClass?: { new (): MeshBasicMaterial | MeshBasicNodeMaterial }
 }
 
-export class PointerRayMaterial extends MeshBasicMaterial {
+/**
+ * WebGPURenderer 向けに TSL で先端フェードを表現するレイ用マテリアル
+ */
+export class PointerRayMaterial extends MeshBasicNodeMaterial {
   constructor() {
     super({ transparent: true, toneMapped: false })
-  }
-
-  onBeforeCompile(parameters: WebGLProgramParametersWithUniforms, renderer: WebGLRenderer): void {
-    super.onBeforeCompile(parameters, renderer)
-    parameters.vertexShader = `varying float vFade;\n` + parameters.vertexShader
-    parameters.vertexShader = parameters.vertexShader.replace(
-      `#include <color_vertex>`,
-      `#include <color_vertex>
-            vFade = position.z + 0.5;`,
-    )
-    parameters.fragmentShader = `varying float vFade;\n` + parameters.fragmentShader
-    parameters.fragmentShader = parameters.fragmentShader.replace(
-      '#include <color_fragment>',
-      `#include <color_fragment>
-              diffuseColor.a *= vFade;`,
-    )
+    this.opacityNode = materialOpacity.mul(positionLocal.z.add(0.5))
   }
 }
 
 export function updatePointerRayModel(
   mesh: Mesh,
-  material: MeshBasicMaterial,
+  material: MeshBasicMaterial | MeshBasicNodeMaterial,
   pointer: Pointer,
   options: PointerRayModelOptions,
 ) {

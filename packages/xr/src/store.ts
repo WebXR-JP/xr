@@ -1,5 +1,5 @@
 import { XRDevice } from 'iwer'
-import { Camera, Object3D, WebXRManager, Vector3 } from 'three'
+import { Camera, Object3D, Vector3 } from 'three'
 import { StoreApi, createStore } from 'zustand/vanilla'
 import { XRControllerLayoutLoaderOptions, updateXRControllerState } from './controller/index.js'
 import { XRHandLoaderOptions } from './hand/index.js'
@@ -8,6 +8,20 @@ import { XRSessionInitOptions, buildXRSessionInit } from './init.js'
 import { XRInputSourceState, XRInputSourceStateMap, createSyncXRInputSourceStates } from './input.js'
 import { XRLayerEntry } from './layer.js'
 import type { EmulatorOptions } from './emulate.js'
+import type { WebGPURenderer } from 'three/webgpu'
+
+/**
+ * WebGPURenderer が内部で保持する Three.js の XRManager 型
+ *
+ * three/webgpu は XRManager クラスを直接エクスポートしないため WebGPURenderer['xr'] から導出する
+ */
+export type XRManager = WebGPURenderer['xr']
+
+/**
+ * xr.setSession(session) 呼び出し直前に実行されるフック。
+ * 失敗時に状態を戻すためのロールバック関数を返せる。
+ */
+export type BeforeSetSessionCallback = (session: XRSession) => Promise<(() => void) | void> | (() => void) | void
 
 declare global {
   export interface XRSessionEventMap {
@@ -316,9 +330,13 @@ export type XRStore<T extends XRElementImplementations> = Omit<StoreApi<XRState<
    */
   removeLayerEntry(entry: XRLayerEntry): void
   /**
-   * internal function
+   * Three.js の XRManager をストアへ接続する内部関数
    */
-  setWebXRManager(xr: WebXRManager): void
+  setXRManager(xr: XRManager): void
+  /**
+   * xr.setSession 呼び出し前にアニメーションループ等を準備するための内部フックを登録する
+   */
+  setBeforeSetSession(callback: BeforeSetSessionCallback | undefined): void
   /**
    * internal function
    */
@@ -459,7 +477,7 @@ export function createXRStore<T extends XRElementImplementations>(options?: XRSt
 
   const unsubscribeSessionOffer = store.subscribe(({ session }, { session: oldSession }) => {
     if (oldSession != null && session == null && xrManager != null) {
-      offerSession(xrManager, options, domOverlayRoot).catch(console.error)
+      offerSession(xrManager, options, domOverlayRoot, () => beforeSetSession).catch(console.error)
     }
   })
 
@@ -473,7 +491,7 @@ export function createXRStore<T extends XRElementImplementations>(options?: XRSt
         if (!emulate || xrManager == null) {
           return
         }
-        offerSession(xrManager, options, domOverlayRoot)
+        offerSession(xrManager, options, domOverlayRoot, () => beforeSetSession)
       })
     }
     const keydownListener = (e: KeyboardEvent) => {
@@ -482,7 +500,7 @@ export function createXRStore<T extends XRElementImplementations>(options?: XRSt
           if (!emulate || xrManager == null) {
             return
           }
-          offerSession(xrManager, options, domOverlayRoot)
+          offerSession(xrManager, options, domOverlayRoot, () => beforeSetSession)
         })
       }
     }
@@ -514,11 +532,12 @@ export function createXRStore<T extends XRElementImplementations>(options?: XRSt
   )
   const bindToSession = createBindToSession(store, syncXRInputSourceStates, options?.secondaryInputSources ?? false)
   const cleanupSessionGrantedListener = setupSessionGrantedListener(options?.enterGrantedSession, (mode) =>
-    enterXRSession(domOverlayRoot, mode, options, xrManager),
+    enterXRSession(domOverlayRoot, mode, options, xrManager, () => beforeSetSession),
   )
 
   const frameRequests: Array<(frame: XRFrame) => void> = []
-  let xrManager: WebXRManager | undefined
+  let xrManager: XRManager | undefined
+  let beforeSetSession: BeforeSetSessionCallback | undefined
 
   const onSessionStart = () => {
     store.setState(bindToSession(xrManager!.getSession()!))
@@ -540,7 +559,7 @@ export function createXRStore<T extends XRElementImplementations>(options?: XRSt
     requestFrame(): Promise<XRFrame> {
       return new Promise((resolve) => frameRequests.push(resolve))
     },
-    setWebXRManager(newXrManager: WebXRManager) {
+    setXRManager(newXrManager: XRManager) {
       if (xrManager === newXrManager) {
         return
       }
@@ -552,7 +571,10 @@ export function createXRStore<T extends XRElementImplementations>(options?: XRSt
       if (foveation != null) {
         xrManager.setFoveation(foveation)
       }
-      offerSession(xrManager, options, domOverlayRoot).catch(console.error)
+      offerSession(xrManager, options, domOverlayRoot, () => beforeSetSession).catch(console.error)
+    },
+    setBeforeSetSession(callback: BeforeSetSessionCallback | undefined) {
+      beforeSetSession = callback
     },
     setFrameRate(value: FrameRateOption) {
       const { session } = store.getState()
@@ -630,9 +652,9 @@ export function createXRStore<T extends XRElementImplementations>(options?: XRSt
       //unbinding the session
       bindToSession(undefined)
     },
-    enterXR: (mode: XRSessionMode) => enterXRSession(domOverlayRoot, mode, options, xrManager),
-    enterAR: () => enterXRSession(domOverlayRoot, 'immersive-ar', options, xrManager),
-    enterVR: () => enterXRSession(domOverlayRoot, 'immersive-vr', options, xrManager),
+    enterXR: (mode: XRSessionMode) => enterXRSession(domOverlayRoot, mode, options, xrManager, () => beforeSetSession),
+    enterAR: () => enterXRSession(domOverlayRoot, 'immersive-ar', options, xrManager, () => beforeSetSession),
+    enterVR: () => enterXRSession(domOverlayRoot, 'immersive-vr', options, xrManager, () => beforeSetSession),
     onSessionEnd(callback: () => void) {
       return store.subscribe((state, prevState) => {
         if (prevState.session != null && state.session == null) {
@@ -728,7 +750,11 @@ export function createXRStore<T extends XRElementImplementations>(options?: XRSt
       if (!changed) {
         return
       }
-      layers.push(xrManager.getBaseLayer())
+      const baseLayer = xrManager.getBaseLayer()
+      if (baseLayer == null) {
+        return
+      }
+      layers.push(baseLayer)
       session.updateRenderState({
         layers,
       })
@@ -737,9 +763,10 @@ export function createXRStore<T extends XRElementImplementations>(options?: XRSt
 }
 
 async function offerSession(
-  manager: WebXRManager,
+  manager: XRManager,
   options: XRStoreOptions<any> | undefined,
   domOverlayRoot: Element | undefined,
+  getBeforeSetSession: () => BeforeSetSessionCallback | undefined,
 ) {
   //offer session
   const offerSessionOptions = options?.offerSession ?? true
@@ -754,7 +781,7 @@ async function offerSession(
     mode = offerSessionOptions
   }
   const session = await navigator.xr.offerSession(mode, buildXRSessionInit(mode, domOverlayRoot, options))
-  setupXRSession(session, manager, options)
+  setupXRSession(session, manager, options, getBeforeSetSession())
 }
 
 async function setFrameRate(session: XRSession, frameRate: FrameRateOption): Promise<void> {
@@ -781,7 +808,8 @@ async function enterXRSession(
   domOverlayRoot: Element | undefined,
   mode: XRSessionMode,
   options: XRStoreOptions<XRElementImplementations> | undefined,
-  manager: WebXRManager | undefined,
+  manager: XRManager | undefined,
+  getBeforeSetSession: () => BeforeSetSessionCallback | undefined,
 ): Promise<XRSession | undefined> {
   if (typeof navigator === 'undefined' || navigator.xr == null) {
     return Promise.reject(new Error(`WebXR not supported`))
@@ -794,27 +822,33 @@ async function enterXRSession(
     )
   }
   const session = await navigator.xr.requestSession(mode, buildXRSessionInit(mode, domOverlayRoot, options))
-  await setupXRSession(session, manager, options)
+  await setupXRSession(session, manager, options, getBeforeSetSession())
   return session
 }
 
 async function setupXRSession(
   session: XRSession,
-  manager: WebXRManager,
+  manager: XRManager,
   options: XRStoreOptions<XRElementImplementations> | undefined,
+  beforeSetSession: BeforeSetSessionCallback | undefined,
 ) {
-  await Promise.all([setFrameRate(session, options?.frameRate ?? 'high'), setupXRManager(manager, session, options)])
+  await Promise.all([
+    setFrameRate(session, options?.frameRate ?? 'high'),
+    setupXRManager(manager, session, options, beforeSetSession),
+  ])
 }
 
 async function setupXRManager(
-  xr: WebXRManager,
+  xr: XRManager,
   session: XRSession,
   options: XRStoreOptions<XRElementImplementations> | undefined,
+  beforeSetSession: BeforeSetSessionCallback | undefined,
 ) {
   if (xr == null) {
     return
   }
-  const maxFrameBufferScalingFactor = XRWebGLLayer.getNativeFramebufferScaleFactor(session)
+  const maxFrameBufferScalingFactor =
+    typeof XRWebGLLayer !== 'undefined' ? XRWebGLLayer.getNativeFramebufferScaleFactor(session) : 1
   let frameBufferScaling = options?.frameBufferScaling
   if (typeof frameBufferScaling === 'function') {
     frameBufferScaling = frameBufferScaling(maxFrameBufferScalingFactor)
@@ -824,9 +858,16 @@ async function setupXRManager(
       frameBufferScaling === 'high' ? maxFrameBufferScalingFactor : frameBufferScaling === 'mid' ? 1 : 0.5
   }
   if (frameBufferScaling != null) {
-    xr?.setFramebufferScaleFactor(frameBufferScaling)
+    xr.setFramebufferScaleFactor(frameBufferScaling)
   }
-  await xr?.setSession(session)
+  // XRManager.setSession 実行前にアニメーションループを確定させる（Three.js の XRManager は setSession 時点で現在のループを保持する）
+  const rollback = await beforeSetSession?.(session)
+  try {
+    await xr.setSession(session)
+  } catch (error) {
+    rollback?.()
+    throw error
+  }
 }
 
 const allSessionModes: Array<XRSessionMode> = ['immersive-ar', 'immersive-vr', 'inline']
@@ -951,7 +992,7 @@ type Mutable<T> = {
   -readonly [P in keyof T]: T[P]
 }
 
-function updateSession(store: StoreApi<XRState<XRElementImplementations>>, frame: XRFrame, manager: WebXRManager) {
+function updateSession(store: StoreApi<XRState<XRElementImplementations>>, frame: XRFrame, manager: XRManager) {
   const referenceSpace = manager.getReferenceSpace()
   const { detectedMeshes: prevMeshes, detectedPlanes: prevPlanes, session, inputSourceStates } = store.getState()
   if (referenceSpace == null || session == null) {

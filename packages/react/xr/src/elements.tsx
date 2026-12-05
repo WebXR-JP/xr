@@ -24,7 +24,14 @@ export function XRElements({ children }: { children?: ReactNode }) {
     () =>
       Object.assign({}, store, {
         getState() {
-          return { ...store.getState(), scene: origin }
+          // R3F v10 では state.gl が非推奨 getter のため、ディスクリプタ単位で複製して getter の不要な発火を防ぐ
+          const state = Object.defineProperties({}, Object.getOwnPropertyDescriptors(store.getState())) as ReturnType<
+            typeof store.getState
+          >
+          if (origin != null) {
+            state.scene = origin as typeof state.scene
+          }
+          return state
         },
       }),
     [origin, store],

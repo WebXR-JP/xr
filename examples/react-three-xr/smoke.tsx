@@ -6,11 +6,11 @@ import {
   InstancedBufferAttribute,
   InstancedMesh,
   Matrix4,
-  MeshBasicMaterial,
   Vector2,
   Vector3,
-  WebGLProgramParametersWithUniforms,
 } from 'three'
+import { attribute, materialOpacity } from 'three/tsl'
+import { MeshBasicNodeMaterial } from 'three/webgpu'
 
 const matrixHelper = new Matrix4()
 const vectorHelper = new Vector3()
@@ -29,7 +29,19 @@ export function Smoke({
   minSize: number
   spawnRate: number
 } & Omit<ThreeElements['instancedMesh'], 'args'>) {
-  const ref = useRef<InstancedMesh<BufferGeometry, MeshBasicMaterial>>(null)
+  const ref = useRef<InstancedMesh<BufferGeometry, MeshBasicNodeMaterial>>(null)
+  const material = useMemo(() => {
+    const nodeMaterial = new MeshBasicNodeMaterial({
+      depthWrite: false,
+      opacity: 0.1,
+      transparent: true,
+      depthTest: false,
+      color: 0x222222,
+    })
+    nodeMaterial.opacityNode = materialOpacity.mul(attribute('aOpacity', 'float'))
+    return nodeMaterial
+  }, [])
+  useEffect(() => () => material.dispose(), [material])
   const maxLength = (count / spawnRate) * speed
   const opacityAttribute = useMemo(() => {
     const result = new InstancedBufferAttribute(new Float32Array(count).fill(1.0), 1, false)
@@ -67,15 +79,7 @@ export function Smoke({
     opacityAttribute.needsUpdate = true
   })
   return (
-    <instancedMesh renderOrder={-1} ref={ref} args={[undefined, undefined, count]} {...props}>
-      <meshBasicMaterial
-        onBeforeCompile={addOpacity}
-        depthWrite={false}
-        opacity={0.1}
-        transparent
-        depthTest={false}
-        color={0x222222}
-      />
+    <instancedMesh renderOrder={-1} ref={ref} material={material} args={[undefined, undefined, count]} {...props}>
       <sphereGeometry />
     </instancedMesh>
   )
@@ -104,27 +108,4 @@ function go(matrix: Matrix4, delta: number, maxLength: number, minSize: number, 
   matrixHelper.makeScale(scale, scale, scale)
   matrixHelper.setPosition(vectorHelper)
   return 1 - newTime / maxLength
-}
-
-function addOpacity(parameters: WebGLProgramParametersWithUniforms) {
-  parameters.vertexShader = parameters.vertexShader.replace(
-    '#include <common>',
-    ` #include <common>
-        attribute float aOpacity;
-        out float alpha;`,
-  )
-
-  parameters.vertexShader = parameters.vertexShader.replace(
-    '#include <uv_vertex>',
-    ` #include <uv_vertex>
-        alpha = aOpacity;`,
-  )
-
-  parameters.fragmentShader = `in float alpha;\n${parameters.fragmentShader}`
-
-  parameters.fragmentShader = parameters.fragmentShader.replace(
-    '#include <color_fragment>',
-    `#include <color_fragment>
-      diffuseColor.a *= alpha;\n`,
-  )
 }

@@ -28,7 +28,15 @@ export {
   type XRTransientPointerState,
   isXRInputSourceState,
 } from './input.js'
-export type { WithRecord, XRElementImplementations, XRState, XRStore, XRStoreOptions } from './store.js'
+export type {
+  BeforeSetSessionCallback,
+  WithRecord,
+  XRElementImplementations,
+  XRManager,
+  XRState,
+  XRStore,
+  XRStoreOptions,
+} from './store.js'
 export * from './visible.js'
 export * from './pointer/index.js'
 export type * from './default.js'

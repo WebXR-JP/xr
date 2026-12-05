@@ -20,8 +20,9 @@ export { createXRHitTestSource, requestXRHitTest, type GetWorldMatrixFromXRHitTe
  *   const [someCondition, setSomeCondition] = useState(false)
  *   const [hitResults, setHitResults] = useState<XRHitTestResult[]>([])
  *
- *   useFrame((_, __, frame: XRFrame | undefined) => {
+ *   useFrame((state) => {
  *     // Only perform hit testing when certain conditions are met
+ *     const frame = state.renderer.xr.getFrame()
  *     if (frame && hitTestSource && someCondition) {
  *       const results = frame.getHitTestResults(hitTestSource.source)
  *       setHitResults(results)
@@ -100,7 +101,8 @@ export function useXRHitTest(
     trackableType,
     useCallback((source) => (sourceRef.current = source), []),
   )
-  useFrame((_s, _d, frame: XRFrame | undefined) => {
+  useFrame((state) => {
+    const frame = state.renderer.xr.getFrame()
     if (fn == null || frame == null || sourceRef.current == null) {
       return
     }

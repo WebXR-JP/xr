@@ -26,17 +26,17 @@
   },
   "main": "src/index.ts",
   "peerDependencies": {
-    "@react-three/fiber": ">=8",
-    "react": ">=18",
-    "three": "*"
+    "@react-three/fiber": ">=10.0.0-alpha.0",
+    "react": ">=19",
+    "three": ">=0.185.0"
   },
   "dependencies": {
     "@pmndrs/handle": "workspace:~",
     "@pmndrs/pointer-events": "workspace:~",
-    "zustand": "^4.5.2"
+    "zustand": "^5.0.10"
   },
   "devDependencies": {
-    "@react-three/fiber": "rc"
+    "@react-three/fiber": "10.0.0-alpha.6"
   },
   "scripts": {
     "build": "tsc",

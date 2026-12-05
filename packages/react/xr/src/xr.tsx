@@ -11,9 +11,9 @@ import {
   DefaultXRScreenInputOptions,
   DefaultXRTransientPointerOptions,
 } from '@pmndrs/xr/internals'
-import { Camera, useFrame, useStore as useRootStore, useThree } from '@react-three/fiber'
+import { Camera, Frameloop, useFrame, useStore as useRootStore, useThree } from '@react-three/fiber'
 import { ComponentType, ReactNode, useContext, useEffect, useMemo } from 'react'
-import { useStore } from 'zustand'
+import { useStoreWithEqualityFn } from 'zustand/traditional'
 import { combinedPointerContext, xrContext } from './contexts.js'
 import { XRElements } from './elements.js'
 
@@ -77,8 +77,63 @@ export type XRProperties = {
  * #### `store` - The `XRStore` to be used for the session.
  */
 export function XR({ children, store }: XRProperties) {
-  store.setWebXRManager(useThree((s) => s.gl.xr))
+  const renderer = useThree((s) => s.renderer)
+  store.setXRManager(renderer.xr)
   const rootStore = useRootStore()
+  useEffect(() => {
+    // R3F v10 (alpha.6) の標準 XR 連携は WebXRManager 固有の renderer.xr.setAnimationLoop を呼び出して失敗するため、
+    // R3F 側のリスナーを外し WebGPURenderer.setAnimationLoop と scheduler を直接調停する
+    rootStore.getState().xr?.disconnect()
+
+    let previousFrameloop: Frameloop | undefined
+    const handleXRFrame = (timestamp: number) => {
+      const state = rootStore.getState()
+      if (!renderer.xr.isPresenting || state.frameloop === 'never') {
+        return
+      }
+      state.advance(timestamp, true)
+    }
+
+    const restoreFrameloop = () => {
+      const state = rootStore.getState()
+      const { rootId, scheduler } = state.internal
+      if (scheduler != null && rootId != null && previousFrameloop != null) {
+        scheduler.setRootFrameloop(rootId, previousFrameloop)
+        previousFrameloop = undefined
+        state.invalidate()
+      }
+    }
+
+    store.setBeforeSetSession(async () => {
+      const state = rootStore.getState()
+      const { rootId, scheduler } = state.internal
+      if (previousFrameloop == null) {
+        previousFrameloop = state.frameloop
+      }
+      renderer.xr.enabled = true
+      if (scheduler != null && rootId != null) {
+        scheduler.setRootFrameloop(rootId, 'never')
+      }
+      await renderer.setAnimationLoop(handleXRFrame)
+      return () => {
+        renderer.setAnimationLoop(null).catch(console.error)
+        renderer.xr.enabled = false
+        restoreFrameloop()
+      }
+    })
+
+    const handleSessionEnd = () => {
+      renderer.xr.enabled = false
+      renderer.setAnimationLoop(null).catch(console.error)
+      restoreFrameloop()
+    }
+    renderer.xr.addEventListener('sessionend', handleSessionEnd)
+
+    return () => {
+      store.setBeforeSetSession(undefined)
+      renderer.xr.removeEventListener('sessionend', handleSessionEnd)
+    }
+  }, [renderer, rootStore, store])
   useEffect(() => {
     let initialCamera: Camera | undefined
     return store.subscribe((state, prevState) => {
@@ -87,9 +142,9 @@ export function XR({ children, store }: XRProperties) {
       }
       //session has changed
       if (state.session != null) {
-        const { camera, gl } = rootStore.getState()
+        const { camera } = rootStore.getState()
         initialCamera = camera
-        rootStore.setState({ camera: gl.xr.getCamera() })
+        rootStore.setState({ camera: renderer.xr.getCamera() })
         return
       }
       if (initialCamera == null) {
@@ -98,9 +153,12 @@ export function XR({ children, store }: XRProperties) {
       }
       rootStore.setState({ camera: initialCamera })
     })
-  }, [rootStore, store])
-  useFrame((state, _delta, frame) => store.onBeforeFrame(state.scene, state.camera, frame), -1000)
-  useFrame(() => store.onBeforeRender())
+  }, [renderer, rootStore, store])
+  useFrame((state) => store.onBeforeFrame(state.scene, state.camera, state.renderer.xr.getFrame() ?? undefined), {
+    phase: 'start',
+    priority: 1000,
+  })
+  useFrame(() => store.onBeforeRender(), { before: 'render' })
   return (
     <xrContext.Provider value={store}>
       <RootCombinedPointer>
@@ -129,7 +187,7 @@ export function RootCombinedPointer({ children }: { children?: ReactNode }) {
     () => setupSyncIsVisible(store, (visible) => pointer.setEnabled(visible, { timeStamp: performance.now() })),
     [store, pointer],
   )
-  useFrame((state) => pointer.move(state.scene, { timeStamp: performance.now() }), -50)
+  useFrame((state) => pointer.move(state.scene, { timeStamp: performance.now() }), { phase: 'input', priority: 50 })
   return <combinedPointerContext.Provider value={pointer}>{children}</combinedPointerContext.Provider>
 }
 
@@ -160,5 +218,5 @@ export function useXR<T = XRState>(
   selector: (s: XRState) => T = (state) => state as unknown as T,
   equalityFn?: (a: T, b: T) => boolean,
 ) {
-  return useStore(useXRStore(), selector, equalityFn)
+  return useStoreWithEqualityFn(useXRStore(), selector, equalityFn)
 }

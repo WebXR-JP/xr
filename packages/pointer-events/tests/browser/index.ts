@@ -11,8 +11,8 @@ import {
   BufferGeometry,
   Material,
   Object3DEventMap,
-  WebGLRenderer,
 } from 'three'
+import { WebGPURenderer } from 'three/webgpu'
 
 const scene = new Scene()
 const canvas = document.getElementById('canvas') as HTMLCanvasElement
@@ -24,7 +24,7 @@ const { update } = forwardHtmlEvents(document.body, () => camera, scene, {
   clickThresholdMs: 1000 /*increasing threshold for slow testing machines*/,
 })
 
-const renderer = new WebGLRenderer({ antialias: true, canvas })
+const renderer = new WebGPURenderer({ antialias: true, canvas })
 renderer.setSize(window.innerWidth, window.innerHeight)
 renderer.setAnimationLoop(() => {
   update()

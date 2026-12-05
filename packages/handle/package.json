@@ -33,7 +33,7 @@
   "license": "SEE LICENSE IN LICENSE",
   "dependencies": {
     "@pmndrs/pointer-events": "workspace:~",
-    "zustand": "^4.5.2"
+    "zustand": "^5.0.10"
   },
   "files": [
     "dist",

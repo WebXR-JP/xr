@@ -33,7 +33,7 @@ export const XRHandModel = forwardRef<Object3D, XRHandModelOptions>((options, re
     () => createUpdateXRHandVisuals(state.inputSource.hand, model, referenceSpace),
     [state.inputSource, model, referenceSpace],
   )
-  useFrame((_state, _delta, frame) => update(frame))
+  useFrame((state) => update(state.renderer.xr.getFrame() ?? undefined))
   return <primitive object={model} />
 })
 

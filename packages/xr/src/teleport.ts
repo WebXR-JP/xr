@@ -1,9 +1,10 @@
 import { AllowedPointerEvents, AllowedPointerEventsType, PointerOptions, Pointer } from '@pmndrs/pointer-events'
-import { MeshLineGeometry, MeshLineMaterial } from 'meshline'
 import {
+  BufferAttribute,
   BufferGeometry,
   Camera,
   ColorRepresentation,
+  DoubleSide,
   Euler,
   Mesh,
   Object3D,
@@ -13,6 +14,8 @@ import {
   Vector3Tuple,
 } from 'three'
 import { clamp } from 'three/src/math/MathUtils.js'
+import { attribute, materialOpacity, normalLocal, positionLocal, step, uniform } from 'three/tsl'
+import { MeshBasicNodeMaterial } from 'three/webgpu'
 
 /**
  * marks its children as teleportable
@@ -98,29 +101,121 @@ export type TeleportPointerRayModelOptions = {
   size?: number
 }
 
-export class TeleportPointerRayModel extends Mesh<BufferGeometry, MeshLineMaterial> {
-  private readonly multiplier: number
+const TUBE_RADIAL_SEGMENTS = 6
+
+/**
+ * テレポートレイを TSL ベースで太さ制御・先端クリップ付きで描画するノードマテリアル。
+ *
+ * `meshline` (GLSL ShaderMaterial) は WebGPURenderer 非対応、また `Line2NodeMaterial` は透過時に
+ * `viewportOpaqueMipTexture()` を要求するため、チューブ状ジオメトリ + `MeshBasicNodeMaterial` を採用している。
+ */
+export class TeleportPointerRayMaterial extends MeshBasicNodeMaterial {
+  readonly radiusUniform = uniform(0.005)
+  readonly visibilityUniform = uniform(1)
+
+  constructor() {
+    super({ transparent: true, toneMapped: false, side: DoubleSide })
+    this.positionNode = positionLocal.add(normalLocal.mul(this.radiusUniform))
+    this.opacityNode = materialOpacity.mul(step(attribute('progress', 'float'), this.visibilityUniform))
+  }
+}
+
+function createTeleportRayGeometry(points: Array<Vector3>): BufferGeometry {
+  const geometry = new BufferGeometry()
+  if (points.length < 2) {
+    return geometry
+  }
+
+  const pointCount = points.length
+  const vertexCount = pointCount * TUBE_RADIAL_SEGMENTS
+  const positions = new Float32Array(vertexCount * 3)
+  const normals = new Float32Array(vertexCount * 3)
+  const progresses = new Float32Array(vertexCount)
+  const indices: Array<number> = []
+
+  const tangent = new Vector3()
+  const binormal = new Vector3()
+  const normal = new Vector3()
+  const ringNormal = new Vector3()
+
+  // 平行移動フレームで各点間のねじれを抑えながら法線リングを構築する
+  for (let i = 0; i < pointCount; i++) {
+    if (i === 0) {
+      tangent.subVectors(points[1], points[0])
+    } else if (i === pointCount - 1) {
+      tangent.subVectors(points[i], points[i - 1])
+    } else {
+      tangent.subVectors(points[i + 1], points[i - 1])
+    }
+    if (tangent.lengthSq() === 0) {
+      tangent.set(0, 0, -1)
+    } else {
+      tangent.normalize()
+    }
+
+    if (i === 0) {
+      const reference = Math.abs(tangent.y) < 0.99 ? new Vector3(0, 1, 0) : new Vector3(1, 0, 0)
+      normal.crossVectors(reference, tangent).normalize()
+    } else {
+      normal.addScaledVector(tangent, -normal.dot(tangent))
+      if (normal.lengthSq() < 1e-6) {
+        const reference = Math.abs(tangent.y) < 0.99 ? new Vector3(0, 1, 0) : new Vector3(1, 0, 0)
+        normal.crossVectors(reference, tangent)
+      }
+      normal.normalize()
+    }
+    binormal.crossVectors(tangent, normal).normalize()
+
+    const progress = i / (pointCount - 1)
+    const center = points[i]
+    for (let j = 0; j < TUBE_RADIAL_SEGMENTS; j++) {
+      const angle = (j / TUBE_RADIAL_SEGMENTS) * Math.PI * 2
+      const cos = Math.cos(angle)
+      const sin = Math.sin(angle)
+      ringNormal.set(
+        normal.x * cos + binormal.x * sin,
+        normal.y * cos + binormal.y * sin,
+        normal.z * cos + binormal.z * sin,
+      )
+
+      const vertexIndex = i * TUBE_RADIAL_SEGMENTS + j
+      positions[vertexIndex * 3] = center.x
+      positions[vertexIndex * 3 + 1] = center.y
+      positions[vertexIndex * 3 + 2] = center.z
+      normals[vertexIndex * 3] = ringNormal.x
+      normals[vertexIndex * 3 + 1] = ringNormal.y
+      normals[vertexIndex * 3 + 2] = ringNormal.z
+      progresses[vertexIndex] = progress
+    }
+  }
+
+  for (let i = 0; i < pointCount - 1; i++) {
+    const rowA = i * TUBE_RADIAL_SEGMENTS
+    const rowB = (i + 1) * TUBE_RADIAL_SEGMENTS
+    for (let j = 0; j < TUBE_RADIAL_SEGMENTS; j++) {
+      const nextJ = (j + 1) % TUBE_RADIAL_SEGMENTS
+      indices.push(rowA + j, rowB + j, rowB + nextJ)
+      indices.push(rowA + j, rowB + nextJ, rowA + nextJ)
+    }
+  }
+
+  geometry.setAttribute('position', new BufferAttribute(positions, 3))
+  geometry.setAttribute('normal', new BufferAttribute(normals, 3))
+  geometry.setAttribute('progress', new BufferAttribute(progresses, 1))
+  geometry.setIndex(indices)
+  geometry.computeBoundingSphere()
+  return geometry
+}
+
+export class TeleportPointerRayModel extends Mesh<BufferGeometry, TeleportPointerRayMaterial> {
   private lineLengths: Array<number>
 
   public options: TeleportPointerRayModelOptions = {}
 
   constructor(points: Array<Vector3>) {
-    const geometry = new MeshLineGeometry()
-    const float32Array = new Float32Array(points.length * 3)
-    for (let i = 0; i < points.length; i++) {
-      points[i].toArray(float32Array, i * 3)
-    }
-    geometry.setPoints(float32Array)
-    const multiplier = (points.length * 3 - 3) / (points.length * 3 - 1)
-    const material = new MeshLineMaterial({
-      lineWidth: 0.1,
-      resolution: undefined as any,
-      visibility: multiplier,
-    })
+    const geometry = createTeleportRayGeometry(points)
+    const material = new TeleportPointerRayMaterial()
     super(geometry, material)
-    this.material.transparent = true
-    this.multiplier = multiplier
-    this.material = material
     this.lineLengths = points.slice(0, -1).map((p, i) => p.distanceTo(points[i + 1]))
   }
 
@@ -132,15 +227,9 @@ export class TeleportPointerRayModel extends Mesh<BufferGeometry, MeshLineMateri
       return
     }
     this.visible = true
-    if (intersection.details.type != 'lines') {
-      this.material.visibility = this.multiplier
-      return
-    }
-    const { distanceOnLine, lineIndex } = intersection.details
-    const lineLength = this.lineLengths[lineIndex]
-    this.material.visibility = (this.multiplier * (lineIndex + distanceOnLine / lineLength)) / this.lineLengths.length
+
     const { color = 'white', opacity = 0.4, size = 0.01 } = this.options
-    this.material.lineWidth = size
+    this.material.radiusUniform.value = size * 0.5
     this.material.opacity = typeof opacity === 'function' ? opacity(pointer) : opacity
     const resolvedColor = typeof color === 'function' ? color(pointer) : color
     if (Array.isArray(resolvedColor)) {
@@ -148,5 +237,14 @@ export class TeleportPointerRayModel extends Mesh<BufferGeometry, MeshLineMateri
     } else {
       this.material.color.set(resolvedColor)
     }
+
+    if (intersection.details.type !== 'lines' || this.lineLengths.length === 0) {
+      this.material.visibilityUniform.value = 1
+      return
+    }
+    const { distanceOnLine, lineIndex } = intersection.details
+    const lineLength = this.lineLengths[lineIndex]
+    const segmentFraction = lineLength > 0 ? distanceOnLine / lineLength : 0
+    this.material.visibilityUniform.value = (lineIndex + segmentFraction) / this.lineLengths.length
   }
 }

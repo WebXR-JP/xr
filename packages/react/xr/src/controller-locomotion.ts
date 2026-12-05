@@ -34,7 +34,7 @@ export function useXRControllerLocomotion(
 ) {
   const store = useXRStore()
   const update = useMemo(() => createXRControllerLocomotionUpdate(), [])
-  useFrame((state, delta, frame: XRFrame | undefined) =>
+  useFrame((state, delta) =>
     update(
       typeof target === 'function' ? target : target.current,
       store,
@@ -45,7 +45,7 @@ export function useXRControllerLocomotion(
       translationControllerHand,
       delta,
       state,
-      frame,
+      state.renderer.xr.getFrame() ?? undefined,
     ),
   )
 }

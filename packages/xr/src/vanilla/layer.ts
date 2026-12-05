@@ -1,4 +1,4 @@
-import { BufferGeometry, Mesh, MeshBasicMaterial, WebGLRenderer, WebGLRenderTarget } from 'three'
+import { BufferGeometry, Mesh, MeshBasicMaterial, RenderTarget } from 'three'
 import {
   createXRLayer,
   createXRLayerGeometry,
@@ -13,6 +13,7 @@ import {
   XRLayerSrc,
 } from '../layer.js'
 import { XRState, XRStore } from '../store.js'
+import type { WebGPURenderer } from 'three/webgpu'
 
 export class XRLayer extends Mesh<BufferGeometry, MeshBasicMaterial> {
   private layerEntry?: XRLayerEntry
@@ -21,7 +22,7 @@ export class XRLayer extends Mesh<BufferGeometry, MeshBasicMaterial> {
 
   constructor(
     private readonly store: XRStore<any>,
-    renderer: WebGLRenderer,
+    renderer: WebGPURenderer,
     private readonly options: XRLayerOptions & { src: XRLayerSrc },
     private properties: XRLayerProperties = {},
     private layerRenderOrder: number = 0,
@@ -51,7 +52,7 @@ export class XRLayer extends Mesh<BufferGeometry, MeshBasicMaterial> {
           const texture = getXRLayerSrcTexture(options.src)
           this.material.map = texture
           this.material.needsUpdate = true
-          this.cleanup = options.src instanceof WebGLRenderTarget ? () => {} : () => texture.dispose()
+          this.cleanup = options.src instanceof RenderTarget ? () => {} : () => texture.dispose()
           return
         }
 
@@ -71,7 +72,7 @@ export class XRLayer extends Mesh<BufferGeometry, MeshBasicMaterial> {
         }
         const layerEntry = (this.layerEntry = { layer, renderOrder: this.layerRenderOrder, object3D: this })
         store.addLayerEntry(this.layerEntry)
-        if (options.src instanceof HTMLVideoElement || options.src instanceof WebGLRenderTarget) {
+        if (options.src instanceof HTMLVideoElement || options.src instanceof RenderTarget) {
           this.cleanup = () => this.store.removeLayerEntry(layerEntry)
           return
         }

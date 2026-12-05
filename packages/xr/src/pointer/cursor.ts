@@ -1,15 +1,7 @@
 import { Pointer } from '@pmndrs/pointer-events'
-import {
-  ColorRepresentation,
-  Mesh,
-  MeshBasicMaterial,
-  Object3D,
-  Quaternion,
-  Vector3,
-  Vector3Tuple,
-  WebGLProgramParametersWithUniforms,
-  WebGLRenderer,
-} from 'three'
+import { ColorRepresentation, Mesh, MeshBasicMaterial, Object3D, Quaternion, Vector3, Vector3Tuple } from 'three'
+import { float, length, materialOpacity, max, positionLocal } from 'three/tsl'
+import { MeshBasicNodeMaterial } from 'three/webgpu'
 
 export type PointerCursorModelOptions = {
   /**
@@ -35,28 +27,17 @@ export type PointerCursorModelOptions = {
   /**
    * @default PointerCursorMaterial
    */
-  materialClass?: { new (): MeshBasicMaterial }
+  materialClass?: { new (): MeshBasicMaterial | MeshBasicNodeMaterial }
 }
 
-export class PointerCursorMaterial extends MeshBasicMaterial {
+/**
+ * WebGPURenderer 向けに TSL で放射状フォールオフを表現するカーソル用マテリアル
+ */
+export class PointerCursorMaterial extends MeshBasicNodeMaterial {
   constructor() {
     super({ transparent: true, toneMapped: false, depthWrite: false })
-  }
-  onBeforeCompile(parameters: WebGLProgramParametersWithUniforms, renderer: WebGLRenderer): void {
-    super.onBeforeCompile(parameters, renderer)
-    parameters.vertexShader = `varying vec2 vLocalPosition;\n` + parameters.vertexShader
-    parameters.vertexShader = parameters.vertexShader.replace(
-      `#include <color_vertex>`,
-      `#include <color_vertex>
-        vLocalPosition = position.xy * 2.0;`,
-    )
-    parameters.fragmentShader = `varying vec2 vLocalPosition;\n` + parameters.fragmentShader
-    parameters.fragmentShader = parameters.fragmentShader.replace(
-      '#include <color_fragment>',
-      `#include <color_fragment>
-          float value = max(0.0, 1.0 - sqrt(dot(vLocalPosition, vLocalPosition)));
-          diffuseColor.a = diffuseColor.a * value * value;`,
-    )
+    const value = max(float(0), float(1).sub(length(positionLocal.xy.mul(2))))
+    this.opacityNode = materialOpacity.mul(value).mul(value)
   }
 }
 
@@ -67,7 +48,7 @@ const offsetHelper = new Vector3()
 export function updatePointerCursorModel(
   pointerGroup: Object3D,
   mesh: Mesh,
-  material: MeshBasicMaterial,
+  material: MeshBasicMaterial | MeshBasicNodeMaterial,
   pointer: Pointer,
   options: PointerCursorModelOptions,
 ) {

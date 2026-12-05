@@ -27,15 +27,14 @@
     "fix:eslint": "eslint \"src/**/*.{ts,tsx}\" --fix"
   },
   "peerDependencies": {
-    "three": "*"
+    "three": ">=0.185.0"
   },
   "dependencies": {
     "@iwer/devui": "^1.1.1",
     "@iwer/sem": "~0.2.5",
     "@pmndrs/pointer-events": "workspace:~",
     "iwer": "^2.1.0",
-    "meshline": "^3.3.1",
-    "zustand": "^4.5.2"
+    "zustand": "^5.0.10"
   },
   "files": [
     "dist",

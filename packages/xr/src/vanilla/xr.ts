@@ -1,6 +1,6 @@
 import { ForwardEventsOptions, forwardHtmlEvents, GetCamera } from '@pmndrs/pointer-events'
-import { Object3D, WebXRManager } from 'three'
-import { XRStore, XRStoreOptions, createXRStore as createXRStoreImpl } from '../store.js'
+import { Object3D } from 'three'
+import { XRManager, XRStore, XRStoreOptions, createXRStore as createXRStoreImpl } from '../store.js'
 import { setupSyncXRElements } from './elements.js'
 import {
   DefaultXRControllerOptions,
@@ -89,14 +89,14 @@ export function createXRStore(
   canvas: HTMLCanvasElement,
   scene: Object3D,
   getCamera: GetCamera,
-  xr: WebXRManager,
+  xr: XRManager,
   options?: XRStoreOptions<XRElementImplementations> & { htmlInput?: ForwardEventsOptions | false },
 ) {
   const htmlEventForward =
     options?.htmlInput === false ? undefined : forwardHtmlEvents(canvas, getCamera, scene, options?.htmlInput)
   const updatesList: XRUpdatesList = []
   const store = createXRStoreImpl<XRElementImplementations>(options)
-  store.setWebXRManager(xr)
+  store.setXRManager(xr)
   let cleanupSyncElements: (() => void) | undefined
   const unsubscribeOrigin = store.subscribe((state, prevState) => {
     if (state.origin === prevState.origin) {

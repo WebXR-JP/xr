@@ -1,8 +1,34 @@
-import { Text } from '@react-three/drei'
 import { Canvas } from '@react-three/fiber'
 import { PointerEvents, noEvents, createXRStore, XR, XRLayer, XROrigin } from '@react-three/xr'
-import { useMemo } from 'react'
-import { SRGBColorSpace, VideoTexture } from 'three'
+import { useEffect, useMemo } from 'react'
+import { CanvasTexture, SRGBColorSpace, VideoTexture } from 'three'
+
+function Label({ text, position }: { text: string; position: [number, number, number] }) {
+  const texture = useMemo(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 512
+    canvas.height = 96
+    const ctx = canvas.getContext('2d')
+    if (ctx != null) {
+      ctx.clearRect(0, 0, canvas.width, canvas.height)
+      ctx.font = 'bold 36px sans-serif'
+      ctx.fillStyle = 'black'
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.fillText(text, canvas.width / 2, canvas.height / 2)
+    }
+    const canvasTexture = new CanvasTexture(canvas)
+    canvasTexture.colorSpace = SRGBColorSpace
+    return canvasTexture
+  }, [text])
+  useEffect(() => () => texture.dispose(), [texture])
+  return (
+    <mesh position={position} scale={[0.5, 0.09375, 1]}>
+      <planeGeometry />
+      <meshBasicMaterial map={texture} transparent toneMapped={false} />
+    </mesh>
+  )
+}
 
 const store = createXRStore({
   foveation: 0,
@@ -30,9 +56,7 @@ export function App() {
       >
         <PointerEvents />
         <XR store={store}>
-          <Text scale={0.03} color="black" position={[-0.6, 0.28, -0.5]}>
-            32x32 XRLayer with DPR=32
-          </Text>
+          <Label text="32x32 XRLayer with DPR=32" position={[-0.6, 0.28, -0.5]} />
           <XROrigin position={[0, -1.5, 0]} />
           <XRLayer
             rotation-y={Math.PI / 16}
@@ -49,14 +73,10 @@ export function App() {
             </mesh>
           </XRLayer>
 
-          <Text scale={0.03} color="black" position={[0, 0.28, -0.5]}>
-            With XRLayer
-          </Text>
+          <Label text="With XRLayer" position={[0, 0.28, -0.5]} />
           <XRLayer position={[0, 0, -0.5]} onClick={() => video.play()} scale={0.5} shape="quad" src={video} />
 
-          <Text scale={0.03} color="black" position={[0.6, 0.28, -0.5]}>
-            Without XRLayer
-          </Text>
+          <Label text="Without XRLayer" position={[0.6, 0.28, -0.5]} />
           <mesh rotation-y={-Math.PI / 16} position={[0.6, 0, -0.5]} scale={0.5}>
             <planeGeometry />
             <meshBasicMaterial map={videoTexture} toneMapped={false} />

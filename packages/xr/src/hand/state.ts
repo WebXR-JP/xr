@@ -1,7 +1,7 @@
-import { WebXRManager } from 'three'
 import { XRHandLoaderOptions, getXRHandAssetPath } from './model.js'
 import { createHandPoseState, updateXRHandPoseState } from './pose.js'
 import type { XRHandState } from '../input.js'
+import type { XRManager } from '../store.js'
 
 export type XRHandInputSource = XRInputSource & { hand: XRHand }
 
@@ -30,7 +30,7 @@ export function createXRHandState(
 export function updateXRHandState(
   { inputSource, pose }: XRHandState,
   frame: XRFrame | undefined,
-  manager: WebXRManager,
+  manager: XRManager,
 ): void {
   updateXRHandPoseState(pose, frame, inputSource.hand, manager, inputSource.handedness)
 }

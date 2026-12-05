@@ -1,6 +1,6 @@
 import { ForwardEventsOptions, forwardHtmlEvents } from '@pmndrs/pointer-events'
-import { addEffect, EventManager, useThree } from '@react-three/fiber'
-import { useEffect } from 'react'
+import { EventManager, useFrame, useThree } from '@react-three/fiber'
+import { useEffect, useRef } from 'react'
 
 export function PointerEvents({
   batchEvents,
@@ -14,10 +14,11 @@ export function PointerEvents({
   intersectEveryFrame,
   pointerTypePrefix,
 }: ForwardEventsOptions) {
-  const domElement = useThree((s) => s.gl.domElement)
+  const domElement = useThree((s) => s.renderer.domElement)
   const alwaysRendering = useThree((s) => s.frameloop === 'always')
   const camera = useThree((s) => s.camera)
   const scene = useThree((s) => s.scene)
+  const updateRef = useRef<(() => void) | undefined>(undefined)
   useEffect(() => {
     const { destroy, update } = forwardHtmlEvents(domElement, () => camera, scene, {
       batchEvents: batchEvents ?? alwaysRendering,
@@ -31,9 +32,9 @@ export function PointerEvents({
       intersectEveryFrame,
       pointerTypePrefix,
     })
-    const cleanupUpdate = addEffect(update)
+    updateRef.current = update
     return () => {
-      cleanupUpdate()
+      updateRef.current = undefined
       destroy()
     }
   }, [
@@ -52,7 +53,8 @@ export function PointerEvents({
     intersectEveryFrame,
     pointerTypePrefix,
   ])
+  useFrame(() => updateRef.current?.(), { phase: 'start' })
   return null
 }
 
-export const noEvents = (): EventManager<HTMLElement> => ({ enabled: false, priority: 0 })
+export const noEvents = (): EventManager<Element> => ({ enabled: false, priority: 0 })
